@@ -1,15 +1,17 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
-const client_1 = require("@prisma/client");
-const prisma = new client_1.PrismaClient();
+const database_1 = __importDefault(require("./database"));
 async function main() {
     console.log('--- AutoDeletion Status ---');
-    const deletions = await prisma.autoDeletion.findMany();
+    const deletions = await database_1.default.autoDeletion.findMany();
     deletions.forEach(d => {
         console.log(`Session: ${d.sessionId} | JID: ${d.remoteJid} | Active: ${d.isActive} | TriggerTS: ${d.triggerTimestamp}`);
     });
     console.log('\n--- Recent Trigger/Disable Messages ---');
-    const messages = await prisma.message.findMany({
+    const messages = await database_1.default.message.findMany({
         where: {
             OR: [
                 { text: { contains: '🗑️' } },
@@ -28,5 +30,5 @@ async function main() {
 main()
     .catch(e => console.error(e))
     .finally(async () => {
-    await prisma.$disconnect();
+    await database_1.default.$disconnect();
 });

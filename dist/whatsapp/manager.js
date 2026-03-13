@@ -32,11 +32,15 @@ var __importStar = (this && this.__importStar) || (function () {
         return result;
     };
 })();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.deleteSession = exports.createSession = exports.qrCodes = exports.activeSessions = void 0;
 const baileys_1 = __importStar(require("@whiskeysockets/baileys"));
 const logger_1 = require("../utils/logger");
 const database_1 = require("../database");
+const database_2 = __importDefault(require("../database"));
 const path = __importStar(require("path"));
 const fs = __importStar(require("fs"));
 const pino_1 = require("pino");
@@ -58,12 +62,12 @@ const saveMedia = async (sessionId, msg) => {
         const remoteJid = msg.key.remoteJid.replace(/[^a-zA-Z0-9]/g, '_');
         const dir = path.join(mediaRootDir, sessionId, remoteJid);
         if (!fs.existsSync(dir)) {
-            fs.mkdirSync(dir, { recursive: true });
+            await fs.promises.mkdir(dir, { recursive: true });
         }
         const extension = mediaMsg.mimetype?.split('/')[1]?.split(';')[0] || 'bin';
         const fileName = `${msg.key.id}.${extension}`;
         const filePath = path.join(dir, fileName);
-        fs.writeFileSync(filePath, buffer);
+        await fs.promises.writeFile(filePath, buffer);
         logger_1.logger.info(`Media saved: ${filePath}`);
         return filePath;
     }
@@ -149,29 +153,59 @@ const createSession = async (sessionId) => {
         });
         sock.ev.on('messaging-history.set', async ({ chats, contacts, messages, isLatest }) => {
             logger_1.logger.info(`Received history for session ${sessionId}. Chats: ${chats.length}, Contacts: ${contacts.length}, Messages: ${messages.length}`);
-            // Save contacts
-            for (const contact of contacts) {
-                const contactData = {
+            // Save contacts in batch
+            if (contacts.length > 0) {
+                const contactsData = contacts.map(contact => ({
                     contactId: contact.id,
                     sessionId: sessionId,
                     name: contact.name || contact.notify || null,
                     phone: contact.id.endsWith('@s.whatsapp.net') ? contact.id.split('@')[0] : null,
                     rawData: JSON.parse(JSON.stringify(contact))
-                };
-                await (0, database_1.saveContact)(sessionId, contactData);
+                }));
+                try {
+                    await database_2.default.contact.createMany({
+                        data: contactsData,
+                        skipDuplicates: true
+                    });
+                    logger_1.logger.info(`Batch inserted ${contactsData.length} contacts for session ${sessionId}`);
+                }
+                catch (err) {
+                    logger_1.logger.warn({ err }, `Failed to batch insert contacts, falling back to individual inserts`);
+                    for (const contactData of contactsData) {
+                        await (0, database_1.saveContact)(sessionId, contactData);
+                    }
+                }
             }
-            // Save messages
-            for (const msg of messages) {
-                if (!msg.message)
-                    continue;
-                // Download media for history messages
-                await saveMedia(sessionId, msg);
-                // State Router for history
-                const routing = await (0, deleter_1.handleMessageArrival)(sessionId, msg, sock, true);
-                const messageData = transformMessage(sessionId, msg);
-                messageData.deletionState = routing.state;
-                messageData.deleteAt = routing.deleteAt;
-                await (0, database_1.saveMessage)(sessionId, messageData);
+            // Prepare and save messages in batch
+            const validMessages = messages.filter(msg => msg.message);
+            if (validMessages.length > 0) {
+                const messagesData = [];
+                // Process media and routing in parallel chunks to avoid blocking
+                const chunkSize = 50;
+                for (let i = 0; i < validMessages.length; i += chunkSize) {
+                    const chunk = validMessages.slice(i, i + chunkSize);
+                    await Promise.all(chunk.map(async (msg) => {
+                        await saveMedia(sessionId, msg);
+                        const routing = await (0, deleter_1.handleMessageArrival)(sessionId, msg, sock, true);
+                        const messageData = transformMessage(sessionId, msg);
+                        messageData.deletionState = routing.state;
+                        messageData.deleteAt = routing.deleteAt;
+                        messagesData.push(messageData);
+                    }));
+                }
+                try {
+                    await database_2.default.message.createMany({
+                        data: messagesData,
+                        skipDuplicates: true
+                    });
+                    logger_1.logger.info(`Batch inserted ${messagesData.length} messages for session ${sessionId}`);
+                }
+                catch (err) {
+                    logger_1.logger.warn({ err }, `Failed to batch insert messages, falling back to individual inserts`);
+                    for (const messageData of messagesData) {
+                        await (0, database_1.saveMessage)(sessionId, messageData);
+                    }
+                }
             }
         });
         sock.ev.on('contacts.upsert', async (contacts) => {

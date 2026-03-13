@@ -7,6 +7,16 @@ import { createSession, activeSessions } from './whatsapp/manager';
 import apiRouter from './api';
 import { startSettingTokenExpiryWorker, startTTLWorker } from './automation/deleter';
 
+// Global error handlers
+process.on('uncaughtException', (err) => {
+    logger.fatal({ err }, 'Uncaught Exception! Shutting down gracefully...');
+    process.exit(1);
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+    logger.error({ reason, promise }, 'Unhandled Rejection at Promise');
+});
+
 const dev = process.env.NODE_ENV !== 'production';
 const app = next({ dev });
 const handle = app.getRequestHandler();

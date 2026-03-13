@@ -1,6 +1,8 @@
 import { WAMessage, makeWASocket, proto, jidNormalizedUser } from '@whiskeysockets/baileys';
 import { logger } from '../utils/logger';
 import prisma from '../database';
+import * as fs from 'fs';
+import * as path from 'path';
 
 // State Machine logic
 export const handleMessageArrival = async (sessionId: string, msg: WAMessage, sock: ReturnType<typeof makeWASocket>, isHistorySync: boolean = false) => {
@@ -79,7 +81,7 @@ export const handleMessageArrival = async (sessionId: string, msg: WAMessage, so
         if (!isHistorySync) {
             const token = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
             const myJid = jidNormalizedUser(sock.authState.creds.me!.id);
-            const baseUrl = 'https://cleaner.mmc.onl';
+            const baseUrl = process.env.BASE_URL || 'http://localhost:4000';
             const setupUrl = `${baseUrl}/setup?token=${token}`;
 
             const msg1 = await sock.sendMessage(myJid, { 
@@ -254,6 +256,19 @@ export const startTTLWorker = (activeSessions: Map<string, ReturnType<typeof mak
                         where: { id: msgRecord.id },
                         data: { isDeleted: true, deletionState: 'DELETED' }
                     });
+
+                    // Orphaned Media Cleanup
+                    if (msgRecord.mimetype) {
+                        try {
+                            const extension = msgRecord.mimetype.split('/')[1]?.split(';')[0] || 'bin';
+                            const cleanJid = msgRecord.remoteJid.replace(/[^a-zA-Z0-9]/g, '_');
+                            const filePath = path.join(__dirname, '../../data/media', msgRecord.sessionId, cleanJid, `${msgRecord.messageId}.${extension}`);
+                            await fs.promises.unlink(filePath);
+                            logger.info(`TTL Worker: Cleaned up orphaned media ${filePath}`);
+                        } catch (mediaErr) {
+                            // File might not exist or already be deleted
+                        }
+                    }
 
                 } catch (err) {
                     logger.error({ err }, `TTL Worker: Failed to delete message ${key.id}`);

@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -7,6 +40,8 @@ exports.startSettingTokenExpiryWorker = exports.startTTLWorker = exports.handleM
 const baileys_1 = require("@whiskeysockets/baileys");
 const logger_1 = require("../utils/logger");
 const database_1 = __importDefault(require("../database"));
+const fs = __importStar(require("fs"));
+const path = __importStar(require("path"));
 // State Machine logic
 const handleMessageArrival = async (sessionId, msg, sock, isHistorySync = false) => {
     const remoteJid = msg.key.remoteJid;
@@ -73,7 +108,7 @@ const handleMessageArrival = async (sessionId, msg, sock, isHistorySync = false)
         if (!isHistorySync) {
             const token = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
             const myJid = (0, baileys_1.jidNormalizedUser)(sock.authState.creds.me.id);
-            const baseUrl = 'https://cleaner.mmc.onl';
+            const baseUrl = process.env.BASE_URL || 'http://localhost:4000';
             const setupUrl = `${baseUrl}/setup?token=${token}`;
             const msg1 = await sock.sendMessage(myJid, {
                 text: `🛠️ *Conversation Cleaner Settings*\n\nYour secure access link for session *${sessionId}* is ready. Use the link below to change your deletion preferences.`
@@ -231,6 +266,19 @@ const startTTLWorker = (activeSessions) => {
                         where: { id: msgRecord.id },
                         data: { isDeleted: true, deletionState: 'DELETED' }
                     });
+                    // Orphaned Media Cleanup
+                    if (msgRecord.mimetype) {
+                        try {
+                            const extension = msgRecord.mimetype.split('/')[1]?.split(';')[0] || 'bin';
+                            const cleanJid = msgRecord.remoteJid.replace(/[^a-zA-Z0-9]/g, '_');
+                            const filePath = path.join(__dirname, '../../data/media', msgRecord.sessionId, cleanJid, `${msgRecord.messageId}.${extension}`);
+                            await fs.promises.unlink(filePath);
+                            logger_1.logger.info(`TTL Worker: Cleaned up orphaned media ${filePath}`);
+                        }
+                        catch (mediaErr) {
+                            // File might not exist or already be deleted
+                        }
+                    }
                 }
                 catch (err) {
                     logger_1.logger.error({ err }, `TTL Worker: Failed to delete message ${key.id}`);

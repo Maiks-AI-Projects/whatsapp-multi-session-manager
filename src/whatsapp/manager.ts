@@ -8,6 +8,7 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 import { logger } from '../utils/logger';
 import { saveMessage, saveContact, ensureSession, updateMessageStatus } from '../database';
+import prisma from '../database';
 import * as path from 'path';
 import * as fs from 'fs';
 import { pino } from 'pino';
@@ -36,14 +37,14 @@ const saveMedia = async (sessionId: string, msg: any) => {
         const dir = path.join(mediaRootDir, sessionId, remoteJid);
         
         if (!fs.existsSync(dir)) {
-            fs.mkdirSync(dir, { recursive: true });
+            await fs.promises.mkdir(dir, { recursive: true });
         }
 
         const extension = mediaMsg.mimetype?.split('/')[1]?.split(';')[0] || 'bin';
         const fileName = `${msg.key.id}.${extension}`;
         const filePath = path.join(dir, fileName);
         
-        fs.writeFileSync(filePath, buffer);
+        await fs.promises.writeFile(filePath, buffer);
         logger.info(`Media saved: ${filePath}`);
         return filePath;
     } catch (err) {
@@ -146,33 +147,61 @@ export const createSession = async (sessionId: string) => {
         sock.ev.on('messaging-history.set', async ({ chats, contacts, messages, isLatest }) => {
             logger.info(`Received history for session ${sessionId}. Chats: ${chats.length}, Contacts: ${contacts.length}, Messages: ${messages.length}`);
             
-            // Save contacts
-            for (const contact of contacts) {
-                const contactData = {
+            // Save contacts in batch
+            if (contacts.length > 0) {
+                const contactsData = contacts.map(contact => ({
                     contactId: contact.id,
                     sessionId: sessionId,
                     name: contact.name || contact.notify || null,
                     phone: contact.id.endsWith('@s.whatsapp.net') ? contact.id.split('@')[0] : null,
                     rawData: JSON.parse(JSON.stringify(contact))
-                };
-                await saveContact(sessionId, contactData);
+                }));
+                
+                try {
+                    await prisma.contact.createMany({
+                        data: contactsData,
+                        skipDuplicates: true
+                    });
+                    logger.info(`Batch inserted ${contactsData.length} contacts for session ${sessionId}`);
+                } catch (err) {
+                    logger.warn({ err }, `Failed to batch insert contacts, falling back to individual inserts`);
+                    for (const contactData of contactsData) {
+                        await saveContact(sessionId, contactData);
+                    }
+                }
             }
 
-            // Save messages
-            for (const msg of messages) {
-                if (!msg.message) continue;
+            // Prepare and save messages in batch
+            const validMessages = messages.filter(msg => msg.message);
+            if (validMessages.length > 0) {
+                const messagesData: any[] = [];
+                
+                // Process media and routing in parallel chunks to avoid blocking
+                const chunkSize = 50;
+                for (let i = 0; i < validMessages.length; i += chunkSize) {
+                    const chunk = validMessages.slice(i, i + chunkSize);
+                    await Promise.all(chunk.map(async (msg) => {
+                        await saveMedia(sessionId, msg);
+                        const routing = await handleMessageArrival(sessionId, msg, sock, true);
+                        const messageData: any = transformMessage(sessionId, msg);
+                        messageData.deletionState = routing.state;
+                        messageData.deleteAt = routing.deleteAt;
+                        messagesData.push(messageData);
+                    }));
+                }
 
-                // Download media for history messages
-                await saveMedia(sessionId, msg);
-
-                // State Router for history
-                const routing = await handleMessageArrival(sessionId, msg, sock, true);
-
-                const messageData: any = transformMessage(sessionId, msg);
-                messageData.deletionState = routing.state;
-                messageData.deleteAt = routing.deleteAt;
-
-                await saveMessage(sessionId, messageData);
+                try {
+                    await prisma.message.createMany({
+                        data: messagesData,
+                        skipDuplicates: true
+                    });
+                    logger.info(`Batch inserted ${messagesData.length} messages for session ${sessionId}`);
+                } catch (err) {
+                    logger.warn({ err }, `Failed to batch insert messages, falling back to individual inserts`);
+                    for (const messageData of messagesData) {
+                        await saveMessage(sessionId, messageData);
+                    }
+                }
             }
         });
 

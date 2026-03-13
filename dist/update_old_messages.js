@@ -1,7 +1,9 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
-const client_1 = require("@prisma/client");
-const prisma = new client_1.PrismaClient();
+const database_1 = __importDefault(require("./database"));
 const transformMessage = (msg) => {
     const message = msg.message;
     const text = message?.conversation || message?.extendedTextMessage?.text || null;
@@ -31,12 +33,12 @@ const transformMessage = (msg) => {
     };
 };
 async function main() {
-    const messages = await prisma.message.findMany();
+    const messages = await database_1.default.message.findMany();
     console.log(`Updating ${messages.length} messages...`);
     for (const msg of messages) {
         const rawJson = msg.rawJson;
         const updates = transformMessage(rawJson);
-        await prisma.message.update({
+        await database_1.default.message.update({
             where: { id: msg.id },
             data: updates
         });
@@ -49,5 +51,5 @@ main()
     process.exit(1);
 })
     .finally(async () => {
-    await prisma.$disconnect();
+    await database_1.default.$disconnect();
 });

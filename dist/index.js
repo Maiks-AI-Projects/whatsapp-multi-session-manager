@@ -44,6 +44,14 @@ const path = __importStar(require("path"));
 const manager_1 = require("./whatsapp/manager");
 const api_1 = __importDefault(require("./api"));
 const deleter_1 = require("./automation/deleter");
+// Global error handlers
+process.on('uncaughtException', (err) => {
+    logger_1.logger.fatal({ err }, 'Uncaught Exception! Shutting down gracefully...');
+    process.exit(1);
+});
+process.on('unhandledRejection', (reason, promise) => {
+    logger_1.logger.error({ reason, promise }, 'Unhandled Rejection at Promise');
+});
 const dev = process.env.NODE_ENV !== 'production';
 const app = (0, next_1.default)({ dev });
 const handle = app.getRequestHandler();

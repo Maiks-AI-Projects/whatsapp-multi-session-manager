@@ -38,7 +38,10 @@ const client_1 = require("@prisma/client");
 const fs = __importStar(require("fs/promises"));
 const path = __importStar(require("path"));
 const logger_1 = require("../utils/logger");
-const prisma = new client_1.PrismaClient();
+const globalForPrisma = globalThis;
+const prisma = globalForPrisma.prisma ?? new client_1.PrismaClient();
+if (process.env.NODE_ENV !== 'production')
+    globalForPrisma.prisma = prisma;
 const DATA_DIR = path.join(__dirname, '../../data');
 const FALLBACK_DIR = path.join(DATA_DIR, 'fallback');
 const ensureFallbackDir = async () => {
