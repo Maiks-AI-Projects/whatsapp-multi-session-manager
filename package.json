@@ -1,0 +1,45 @@
+{
+  "name": "whatsapp-multi-session-manager",
+  "version": "1.0.0",
+  "description": "A Node.js (TypeScript) application designed to manage multiple WhatsApp accounts, fetch deep message history, and automate message deletion based on emoji triggers.",
+  "main": "dist/index.js",
+  "scripts": {
+    "start": "NODE_ENV=production node dist/index.js",
+    "dev": "ts-node src/index.ts",
+    "build": "next build && tsc --project tsconfig.server.json",
+    "db:push": "prisma db push"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@prisma/client": "^6.19.2",
+    "@tailwindcss/postcss": "^4.2.1",
+    "@whiskeysockets/baileys": "^7.0.0-rc.9",
+    "clsx": "^2.1.1",
+    "express": "^5.2.1",
+    "link-preview-js": "^3.2.0",
+    "lucide-react": "^0.577.0",
+    "next": "^16.1.6",
+    "pino": "^10.3.1",
+    "pino-pretty": "^13.1.3",
+    "prisma": "^6.19.2",
+    "qrcode.react": "^4.2.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "tailwind-merge": "^3.5.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^25.4.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "autoprefixer": "^10.4.27",
+    "nodemon": "^3.1.14",
+    "postcss": "^8.5.8",
+    "tailwindcss": "^4.2.1",
+    "ts-node": "^10.9.2",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  }
+}

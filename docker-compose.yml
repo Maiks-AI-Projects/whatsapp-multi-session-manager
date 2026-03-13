@@ -1,0 +1,24 @@
+services:
+  app:
+    build: .
+    container_name: whatsapp_app
+    networks:
+      - br187
+    ports:
+      - "4000:4000"
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    environment:
+      - DATABASE_URL=mysql://whatsapp:Whatsapp_Manager_2026!@192.168.188.61:3306/whatsapp_manager
+      - PORT=4000
+      - TRIGGER_EMOJI=🔥
+    volumes:
+      - ./sessions:/usr/src/app/sessions
+      - ./data:/usr/src/app/data
+    restart: unless-stopped
+
+networks:
+  br187:
+    external: true
+    name: br187

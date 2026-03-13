@@ -1,0 +1,126 @@
+generator client {
+  provider = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Session {
+  id                 String   @id
+  deletionMode       String   @default("EVERYONE") // "ME" or "EVERYONE"
+  deleteReceived     Boolean  @default(true)       // Whether to delete messages from others
+  deleteAfterReadMs  Int      @default(300000)     // Default 5 minutes
+  deleteAfterSentMs  Int      @default(1800000)    // Default 30 minutes
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  
+  messages       Message[]
+  contacts       Contact[]
+  autoDeletions  AutoDeletion[]
+  settingTokens  SettingToken[]
+}
+
+model SettingToken {
+  id         String   @id @default(uuid())
+  token      String   @unique
+  sessionId  String
+  messageKey Json?    // Stores the key of the message with the URL
+  used       Boolean  @default(false)
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+}
+
+model Message {
+  id                              String   @id @default(uuid())
+  messageId                       String
+  sessionId                       String
+  remoteJid                       String
+  fromMe                          Boolean
+  participant                     String?
+  pushName                        String?
+  text                            String?  @db.Text
+  caption                         String?  @db.Text
+  category                        String?
+  status                          Int?
+  broadcast                       Boolean? @default(false)
+  timestamp                       Int      // Epoch timestamp
+  messageC2STimestamp             Int?
+  mimetype                        String?
+  fileLength                      BigInt?
+  mediaUrl                        String?  @db.Text
+  messageSecret                   String?
+  originalSelfAuthorUserJidString String?
+  isMentionedInStatus             Boolean? @default(false)
+  isDeleted                       Boolean  @default(false)
+  deletionState                   String   @default("KEEP") // KEEP, START_TRIGGER, STOP_TRIGGER, SETTINGS_TRIGGER, IMMEDIATE_TRIGGER, DELETE, DELETED
+  deleteAt                        Int?     // Epoch timestamp for TTL worker
+  rawJson                         Json     // Full payload preservation
+  createdAt                       DateTime @default(now())
+
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([remoteJid])
+  @@index([timestamp])
+  @@unique([messageId, sessionId])
+}
+
+model Contact {
+  id        String   @id @default(uuid())
+  contactId String
+  sessionId String
+  name      String?
+  phone     String?
+  rawData   Json     // Raw contact object
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@unique([contactId, sessionId])
+}
+
+model AutoDeletion {
+
+  id               String   @id @default(uuid())
+
+  sessionId        String
+
+  remoteJid        String
+
+  isActive         Boolean  @default(true)
+
+  triggerTimestamp Int?     // Epoch timestamp of the trigger message
+
+  createdAt        DateTime @default(now())
+
+  updatedAt        DateTime @updatedAt
+
+
+
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+
+
+  @@unique([sessionId, remoteJid])
+
+}
+
+model MasterContact {
+  id        String   @id @default(uuid())
+  contactId String
+  name      String?
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([contactId, name])
+}
